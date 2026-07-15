@@ -1,0 +1,494 @@
+// ERA MART POS - Core Database Schema (Phase 1: Auth, Inventory, Billing, Dashboard)
+// Additional modules (Purchases, Suppliers, Loyalty, Multi-branch sync, AI) extend this schema in later phases.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  MANAGER
+  CASHIER
+  STORE_KEEPER
+  ACCOUNTANT
+  SALESMAN
+}
+
+enum SaleStatus {
+  COMPLETED
+  HELD
+  PARKED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  VOID
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  EASYPAISA
+  JAZZCASH
+  BANK_TRANSFER
+  CREDIT
+  GIFT_CARD
+  MIXED
+}
+
+enum GiftCardTransactionType {
+  ISSUE
+  RELOAD
+  REDEEM
+}
+
+enum LabelPaperType {
+  THERMAL_ROLL
+  STICKER_SHEET
+  A4_SHEET
+  CONTINUOUS
+}
+
+enum ReceiptPaperSize {
+  MM_58
+  MM_80
+  A4
+  CUSTOM
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  ORDERED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum LoyaltyTransactionType {
+  EARNED
+  REDEEMED
+  ADJUSTED
+}
+
+enum TransferStatus {
+  PENDING
+  IN_TRANSIT
+  RECEIVED
+  CANCELLED
+}
+
+enum StockMovementType {
+  PURCHASE_IN
+  SALE_OUT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  TRANSFER_IN
+  TRANSFER_OUT
+  DAMAGED
+  EXPIRED
+  RETURN_IN
+}
+
+model Branch {
+  id        String   @id @default(cuid())
+  name      String
+  address   String?
+  phone     String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users     User[]
+  products  ProductStock[]
+  sales     Sale[]
+  shifts    Shift[]
+  purchaseOrders PurchaseOrder[]
+
+  @@map("branches")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  username     String   @unique
+  email        String?  @unique
+  passwordHash String
+  role         Role     @default(CASHIER)
+  isActive     Boolean  @default(true)
+  branchId     String?
+  branch       Branch?  @relation(fields: [branchId], references: [id])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sales        Sale[]
+  shifts       Shift[]
+  auditLogs    AuditLog[]
+
+  @@map("users")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+model Category {
+  id       String    @id @default(cuid())
+  name     String
+  parentId String?
+  parent   Category? @relation("CategoryToParent", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryToParent")
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id               String   @id @default(cuid())
+  name             String
+  sku              String   @unique
+  barcode          String?  @unique
+  categoryId       String?
+  category         Category? @relation(fields: [categoryId], references: [id])
+  brand            String?
+  unit             String   @default("pcs")
+  purchasePrice    Decimal  @db.Decimal(12, 2)
+  sellingPrice     Decimal  @db.Decimal(12, 2)
+  wholesalePrice   Decimal? @db.Decimal(12, 2)
+  minPrice         Decimal? @db.Decimal(12, 2)
+  maxDiscountPct   Decimal? @db.Decimal(5, 2)
+  taxPct           Decimal  @default(0) @db.Decimal(5, 2)
+  imageUrl         String?
+  expiryDate       DateTime?
+  batchNumber      String?
+  lowStockThreshold Int     @default(5)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  stocks           ProductStock[]
+  saleItems        SaleItem[]
+  stockMovements   StockMovement[]
+  purchaseOrderItems PurchaseOrderItem[]
+  stockTransferItems StockTransferItem[]
+
+  @@index([name])
+  @@map("products")
+}
+
+// Per-branch stock quantity (supports multi-branch from day one)
+model ProductStock {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+  branchId  String
+  branch    Branch  @relation(fields: [branchId], references: [id])
+  quantity  Int     @default(0)
+
+  @@unique([productId, branchId])
+  @@map("product_stocks")
+}
+
+model StockMovement {
+  id         String            @id @default(cuid())
+  productId  String
+  product    Product           @relation(fields: [productId], references: [id])
+  branchId   String
+  type       StockMovementType
+  quantity   Int
+  reference  String?
+  note       String?
+  createdAt  DateTime          @default(now())
+
+  @@index([productId])
+  @@map("stock_movements")
+}
+
+model CustomerGroup {
+  id            String     @id @default(cuid())
+  name          String
+  discountPct   Decimal    @default(0) @db.Decimal(5, 2)
+  createdAt     DateTime   @default(now())
+
+  customers     Customer[]
+
+  @@map("customer_groups")
+}
+
+model Customer {
+  id           String   @id @default(cuid())
+  name         String
+  phone        String?  @unique
+  email        String?
+  cnic         String?
+  birthday     DateTime?
+  groupId      String?
+  group        CustomerGroup? @relation(fields: [groupId], references: [id])
+  creditLimit  Decimal  @default(0) @db.Decimal(12, 2)
+  loyaltyPoints Int     @default(0)
+  createdAt    DateTime @default(now())
+
+  sales        Sale[]
+  loyaltyTransactions LoyaltyTransaction[]
+
+  @@map("customers")
+}
+
+// Singleton row: how many points a customer earns per PKR spent, and the PKR value of
+// one point when redeemed. Read/updated as a single record via loyaltySettingsController.
+model LoyaltySettings {
+  id                String  @id @default("singleton")
+  pointsPerAmount   Decimal @default(100) @db.Decimal(10, 2) // earn 1 point per this many PKR spent
+  redemptionRate    Decimal @default(1) @db.Decimal(10, 2)   // PKR value of 1 point when redeemed
+  updatedAt         DateTime @updatedAt
+
+  @@map("loyalty_settings")
+}
+
+model LoyaltyTransaction {
+  id          String                 @id @default(cuid())
+  customerId  String
+  customer    Customer               @relation(fields: [customerId], references: [id])
+  saleId      String?
+  type        LoyaltyTransactionType
+  points      Int
+  note        String?
+  createdAt   DateTime               @default(now())
+
+  @@map("loyalty_transactions")
+}
+
+model Shift {
+  id            String    @id @default(cuid())
+  userId        String
+  user          User      @relation(fields: [userId], references: [id])
+  branchId      String
+  branch        Branch    @relation(fields: [branchId], references: [id])
+  openingCash   Decimal   @db.Decimal(12, 2)
+  closingCash   Decimal?  @db.Decimal(12, 2)
+  expectedCash  Decimal?  @db.Decimal(12, 2)
+  openedAt      DateTime  @default(now())
+  closedAt      DateTime?
+
+  sales         Sale[]
+
+  @@map("shifts")
+}
+
+model Sale {
+  id             String        @id @default(cuid())
+  invoiceNo      String        @unique
+  branchId       String
+  branch         Branch        @relation(fields: [branchId], references: [id])
+  cashierId      String
+  cashier        User          @relation(fields: [cashierId], references: [id])
+  shiftId        String?
+  shift          Shift?        @relation(fields: [shiftId], references: [id])
+  customerId     String?
+  customer       Customer?     @relation(fields: [customerId], references: [id])
+  subtotal       Decimal       @db.Decimal(12, 2)
+  discountAmount Decimal       @default(0) @db.Decimal(12, 2)
+  taxAmount      Decimal       @default(0) @db.Decimal(12, 2)
+  totalAmount    Decimal       @db.Decimal(12, 2)
+  paidAmount     Decimal       @default(0) @db.Decimal(12, 2)
+  changeAmount   Decimal       @default(0) @db.Decimal(12, 2)
+  paymentMethod  PaymentMethod @default(CASH)
+  status         SaleStatus    @default(COMPLETED)
+  note           String?
+  createdAt      DateTime      @default(now())
+
+  items          SaleItem[]
+
+  @@index([createdAt])
+  @@index([branchId])
+  @@map("sales")
+}
+
+model SaleItem {
+  id            String   @id @default(cuid())
+  saleId        String
+  sale          Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id])
+  quantity      Int
+  unitPrice     Decimal  @db.Decimal(12, 2)
+  discountPct   Decimal  @default(0) @db.Decimal(5, 2)
+  discountAmt   Decimal  @default(0) @db.Decimal(12, 2)
+  taxAmount     Decimal  @default(0) @db.Decimal(12, 2)
+  lineTotal     Decimal  @db.Decimal(12, 2)
+
+  @@map("sale_items")
+}
+
+model GiftCard {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  balance     Decimal  @db.Decimal(12, 2)
+  initialValue Decimal @db.Decimal(12, 2)
+  customerId  String?
+  isActive    Boolean  @default(true)
+  expiryDate  DateTime?
+  createdAt   DateTime @default(now())
+
+  transactions GiftCardTransaction[]
+
+  @@map("gift_cards")
+}
+
+model GiftCardTransaction {
+  id          String                  @id @default(cuid())
+  giftCardId  String
+  giftCard    GiftCard                @relation(fields: [giftCardId], references: [id])
+  type        GiftCardTransactionType
+  amount      Decimal                 @db.Decimal(12, 2)
+  saleId      String?
+  note        String?
+  createdAt   DateTime                @default(now())
+
+  @@map("gift_card_transactions")
+}
+
+model StockTransfer {
+  id            String         @id @default(cuid())
+  transferNo    String         @unique
+  fromBranchId  String
+  toBranchId    String
+  status        TransferStatus @default(PENDING)
+  notes         String?
+  createdAt     DateTime       @default(now())
+  receivedAt    DateTime?
+
+  items         StockTransferItem[]
+
+  @@map("stock_transfers")
+}
+
+model StockTransferItem {
+  id              String        @id @default(cuid())
+  transferId      String
+  transfer        StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  productId       String
+  product         Product       @relation(fields: [productId], references: [id])
+  quantity        Int
+
+  @@map("stock_transfer_items")
+}
+
+model Supplier {
+  id           String   @id @default(cuid())
+  name         String
+  phone        String?
+  email        String?
+  address      String?
+  ntn          String?
+  openingBalance Decimal @default(0) @db.Decimal(12, 2)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  purchaseOrders PurchaseOrder[]
+  payments       SupplierPayment[]
+
+  @@map("suppliers")
+}
+
+model PurchaseOrder {
+  id            String              @id @default(cuid())
+  poNumber      String              @unique
+  supplierId    String
+  supplier      Supplier            @relation(fields: [supplierId], references: [id])
+  branchId      String
+  branch        Branch              @relation(fields: [branchId], references: [id])
+  status        PurchaseOrderStatus @default(DRAFT)
+  orderDate     DateTime            @default(now())
+  expectedDate  DateTime?
+  subtotal      Decimal             @default(0) @db.Decimal(12, 2)
+  taxAmount     Decimal             @default(0) @db.Decimal(12, 2)
+  freightCost   Decimal             @default(0) @db.Decimal(12, 2)
+  totalAmount   Decimal             @default(0) @db.Decimal(12, 2)
+  notes         String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  items         PurchaseOrderItem[]
+
+  @@map("purchase_orders")
+}
+
+model PurchaseOrderItem {
+  id                String        @id @default(cuid())
+  purchaseOrderId   String
+  purchaseOrder     PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product       @relation(fields: [productId], references: [id])
+  quantityOrdered   Int
+  quantityReceived  Int           @default(0)
+  unitCost          Decimal       @db.Decimal(12, 2)
+  taxPct            Decimal       @default(0) @db.Decimal(5, 2)
+  lineTotal         Decimal       @db.Decimal(12, 2)
+
+  @@map("purchase_order_items")
+}
+
+model SupplierPayment {
+  id          String        @id @default(cuid())
+  supplierId  String
+  supplier    Supplier      @relation(fields: [supplierId], references: [id])
+  amount      Decimal       @db.Decimal(12, 2)
+  method      PaymentMethod @default(CASH)
+  note        String?
+  createdAt   DateTime      @default(now())
+
+  @@map("supplier_payments")
+}
+
+// Barcode / sticker label templates. `fields` stores which data fields are shown and
+// their layout (font size, alignment, position) as JSON so the designer UI stays flexible
+// without needing a schema migration for every new field combination.
+model LabelTemplate {
+  id          String         @id @default(cuid())
+  name        String
+  paperType   LabelPaperType @default(THERMAL_ROLL)
+  widthMm     Decimal        @db.Decimal(6, 2)
+  heightMm    Decimal        @db.Decimal(6, 2)
+  fields      Json
+  isDefault   Boolean        @default(false)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@map("label_templates")
+}
+
+// Printable receipt layout/branding. One template can be marked default per install;
+// Billing checkout uses the default unless a branch overrides it.
+model ReceiptTemplate {
+  id                  String           @id @default(cuid())
+  name                String
+  paperSize           ReceiptPaperSize @default(MM_80)
+  customWidthMm       Decimal?         @db.Decimal(6, 2)
+  logoUrl             String?
+  headerText          String?
+  footerText          String?
+  showTaxSummary      Boolean          @default(true)
+  showDiscountSummary Boolean          @default(true)
+  showCustomerInfo    Boolean          @default(true)
+  showCashierInfo     Boolean          @default(true)
+  showBarcode         Boolean          @default(true)
+  isDefault           Boolean          @default(false)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  @@map("receipt_templates")
+}

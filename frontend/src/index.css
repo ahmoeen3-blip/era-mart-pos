@@ -1,0 +1,81 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-paper text-ink font-body antialiased;
+  }
+  html.dark body {
+    @apply bg-[#0F1A15] text-paper;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: rgba(20, 38, 31, 0.18);
+    border-radius: 999px;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #0f6b4c;
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .card {
+    @apply bg-white rounded-xl2 shadow-card border border-black/5;
+  }
+  html.dark .card {
+    @apply bg-[#16261F] border-white/5;
+  }
+
+  .btn-primary {
+    @apply bg-primary text-white font-medium rounded-lg px-4 py-2.5 hover:bg-primary-dark transition-colors disabled:opacity-40 disabled:pointer-events-none;
+  }
+
+  .btn-ghost {
+    @apply text-ink/70 font-medium rounded-lg px-4 py-2.5 hover:bg-black/5 transition-colors;
+  }
+  html.dark .btn-ghost {
+    @apply text-paper/70 hover:bg-white/5;
+  }
+
+  .input {
+    @apply w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-sm placeholder:text-slate/60 focus:border-primary focus:ring-1 focus:ring-primary;
+  }
+  html.dark .input {
+    @apply bg-[#16261F] border-white/10 text-paper;
+  }
+}
+
+/* Receipt-tape ticker used on the Billing screen — the app's signature visual motif */
+.receipt-tape {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent,
+    transparent 27px,
+    rgba(20, 38, 31, 0.08) 27px,
+    rgba(20, 38, 31, 0.08) 28px
+  );
+}
+
+.receipt-tape::before {
+  content: "";
+}
